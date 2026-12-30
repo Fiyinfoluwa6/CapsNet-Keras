@@ -79,6 +79,29 @@ python capsulenet-multi-gpu.py --gpus 2
 It will automatically train on multi gpus for 50 epochs and then output the performance on test dataset.
 But during training, no validation accuracy is reported.
 
+## Running on TensorFlow 2.15 and serving an API
+
+The code now runs on TensorFlow 2.15 / Keras 2.15 (`pip install -r requirements.txt`).
+Changes from the original TF1 code:
+- `CapsuleLayer` computes predictions and routing with `tf.einsum` (same math as the old `map_fn`/`batch_dot` code, which breaks on newer Keras).
+- `digitcaps` weights use `RandomNormal(stddev=0.01)`. With Keras 2.15, `glorot_uniform` on the 4D `W` tensor gives weights so small that training stays at chance accuracy.
+- Renamed APIs: `Adam(learning_rate=...)`, `model.fit` for generators, `val_capsnet_accuracy` monitor, `softmax(axis=...)`.
+
+5 epochs on CPU (about 4.7 min/epoch on 8 cores) reach **99.22%** test accuracy.
+
+**Serve predictions** (needs `result/trained_model.h5`):
+```
+uvicorn api.app:app --host 0.0.0.0 --port 8000
+curl -F "file=@digit.png" localhost:8000/predict
+curl -F "file=@digit.png" "localhost:8000/predict?reconstruction=true"
+```
+Images of any size work. They are converted to grayscale, inverted if the background is light, and resized to 28x28.
+The response holds the predicted digit and the length of each digit capsule. Each length is an independent presence score in [0, 1], not a softmax.
+
+Docker: `docker build -t capsnet-api . && docker run -p 8000:8000 capsnet-api`
+
+Smoke test: `python -m api.test_api`
+
 ## Results
 
 #### Test Errors   
