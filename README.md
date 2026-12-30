@@ -81,7 +81,7 @@ But during training, no validation accuracy is reported.
 
 ## Running on TensorFlow 2.15 and serving an API
 
-The code now runs on TensorFlow 2.15 / Keras 2.15 (`pip install -r requirements.txt`).
+The code now runs on TensorFlow 2.15 / Keras 2.15 (`pip install -r requirements.txt` for training).
 Changes from the original TF1 code:
 - `CapsuleLayer` computes predictions and routing with `tf.einsum` (same math as the old `map_fn`/`batch_dot` code, which breaks on newer Keras).
 - `digitcaps` weights use `RandomNormal(stddev=0.01)`. With Keras 2.15, `glorot_uniform` on the 4D `W` tensor gives weights so small that training stays at chance accuracy.
@@ -89,8 +89,13 @@ Changes from the original TF1 code:
 
 5 epochs on CPU (about 4.7 min/epoch on 8 cores) reach **99.22%** test accuracy.
 
-**Serve predictions** (needs `result/trained_model.h5`):
+**Trained weights** are in `weights/` (5 epochs, 99.22% test accuracy):
+- `weights/trained_model.h5`: Keras weights. Test with `python capsulenet.py -t -w weights/trained_model.h5`.
+- `weights/capsnet.tflite`: the same model exported for serving. Rebuild it with `python -m api.export_tflite --weights weights/trained_model.h5`.
+
+**Serve predictions.** The API runs on the TFLite model with the LiteRT runtime, so it doesn't need TensorFlow. It uses about 145 MB of RAM and takes about 11 ms per request on CPU.
 ```
+pip install -r api/requirements.txt
 uvicorn api.app:app --host 0.0.0.0 --port 8000
 curl -F "file=@digit.png" localhost:8000/predict
 curl -F "file=@digit.png" "localhost:8000/predict?reconstruction=true"
@@ -100,7 +105,11 @@ The response holds the predicted digit and the length of each digit capsule. Eac
 
 Docker: `docker build -t capsnet-api . && docker run -p 8000:8000 capsnet-api`
 
-Smoke test: `python -m api.test_api`
+Smoke test: `pip install httpx && python -m api.test_api`
+
+**Deploy on Render.** `render.yaml` defines a free-plan Docker web service with a `/health` check.
+In Render, choose **New > Blueprint**, select this repo, and apply. Render builds the Dockerfile and sets `$PORT`.
+Free instances sleep after 15 minutes without traffic, so the first request after that takes longer.
 
 ## Results
 
